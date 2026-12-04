@@ -1,15 +1,22 @@
-name: Auditoría SonarQube (SonarCloud)
-on: [push, pull_request]
+name: Auditoría SonarQube (SonarCloud) - Lynko
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
 
 jobs:
   sonarqube:
-    name: Análisis Estático SAST
+    name: Análisis Estático SAST y Quality Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Clonar repositorio con historial completo
+        uses: actions/checkout@v5
         with:
-          fetch-depth: 0  # Requerido por Sonar para historial Git
-      - name: SonarCloud Scan
+          fetch-depth: 0
+
+      - name: Ejecutar análisis estático en SonarCloud
         uses: SonarSource/sonarqube-scan-action@v5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
