@@ -2,5 +2,5 @@
 set -o errexit
 set -o pipefail
 
-pip install --upgrade pip
-pip install -r requirements.txt
+pip install --only-binary :all: --upgrade pip
+pip install --only-binary :all: -r requirements.txt
