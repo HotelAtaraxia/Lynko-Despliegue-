@@ -1,9 +1,16 @@
-from config.database import obtener_conexion
-from contextlib import closing
 import traceback
-from datetime import datetime, timedelta
 from fastapi import HTTPException
+from psycopg2 import sql
+
+from config.database import obtener_conexion
 from models.estudiantes import registrar_notificacion_db
+
+TABLAS_PERMITIDAS = {
+    "preguntas": "id_pregunta",
+    "usuarios": "id_usuario",
+    "retos_semanales": "id_reto",
+}
+
 
 # =========================================
 # MODELO PURO (Acceso a Datos)
@@ -29,6 +36,7 @@ def obtener_metricas_globales_db():
         print(f"Error en obtener_metricas_globales_db: {e}")
         return []
 
+
 def obtener_historial_examenes_db():
     """
     2. Recupera historial de mejores exámenes rendidos.
@@ -49,6 +57,7 @@ def obtener_historial_examenes_db():
     except Exception as e:
         print(f"Error en obtener_historial_examenes_db: {e}")
         return []
+
 
 def obtener_todos_los_estudiantes_db():
     """
@@ -74,7 +83,6 @@ def obtener_estudiante_por_id_db(id_estudiante):
     try:
         with obtener_conexion() as conn:
             with conn.cursor() as cursor:
-                # Ajusta los campos según las columnas reales de tu tabla de usuarios/estudiantes
                 cursor.execute("""
                     SELECT id_usuario, nombre, correo, puntaje_total, fecha_registro 
                     FROM usuarios 
@@ -84,6 +92,7 @@ def obtener_estudiante_por_id_db(id_estudiante):
     except Exception as e:
         print(f"Error en obtener_estudiante_por_id_db: {e}")
         return None
+
 
 def obtener_historial_estudiante_db(id_usuario: int):
     """
@@ -112,6 +121,7 @@ def obtener_historial_estudiante_db(id_usuario: int):
         print(f"Error en obtener_historial_estudiante_db: {e}")
         return []
 
+
 def obtener_logros_estudiante_db(id_usuario: int):
     """
     Recupera las medallas y logros ganados haciendo JOIN 
@@ -139,6 +149,7 @@ def obtener_logros_estudiante_db(id_usuario: int):
         print(f"Error en obtener_logros_estudiante_db: {e}")
         return []
 
+
 def obtener_ranking_top_10_db():
     """
     7. Consulta los 10 mejores puntajes globales.
@@ -156,6 +167,7 @@ def obtener_ranking_top_10_db():
     except Exception as e:
         print(f"Error en obtener_ranking_top_10_db: {e}")
         return []
+
 
 def obtener_listado_retos_con_metricas_db():
     try:
@@ -180,6 +192,7 @@ def obtener_listado_retos_con_metricas_db():
     except Exception as e:
         print(f"Error en obtener_listado_retos_con_metricas_db: {e}")
         return []
+
 
 def obtener_listado_retos_con_estadisticas_db() -> list:
     """
@@ -216,14 +229,11 @@ def obtener_listado_retos_con_estadisticas_db() -> list:
         
     return retos
 
+
 def obtener_catalogo_preguntas_detallado_db():
     """
     3. y 5. Recupera preguntas y sus opciones usando JSONAGG en BD.
-    Retorna una lista de diccionarios (gracias a psycopg2.extras.RealDictCursor si se configura,
-    o lo convertimos aquí manualmente para simplificar el esquema).
     """
-    # Nota: Si usas un cursor normal, esto devolverá una tupla y el JSON vendrá como string.
-    # Para MVC limpio, asumiremos que psycopg2 está configurado para devolver dicts o lo casteamos aquí.
     query = """
         SELECT p.id_pregunta, m.nombre AS materia, p.pregunta, p.nivel_dificultad, p.puntos_recompensa,
                COALESCE(
@@ -239,14 +249,14 @@ def obtener_catalogo_preguntas_detallado_db():
     """
     try:
         with obtener_conexion() as conn:
-            # Usamos RealDictCursor para obtener diccionarios directamente y facilitar la salida JSON
             import psycopg2.extras
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
                 cursor.execute(query)
-                return cursor.fetchall() # Devuelve lista de diccionarios
+                return cursor.fetchall()
     except Exception as e:
         print(f"Error en obtener_catalogo_preguntas_detallado_db: {e}")
         return []
+
 
 def obtener_banco_retos_con_detalle_db():
     retos_dict = {}
@@ -295,7 +305,6 @@ def obtener_banco_retos_con_detalle_db():
                             "es_correcta": fila[10]
                         })
                         
-        # Transformar los diccionarios anidados en listas para Jinja2
         resultado = []
         for reto in retos_dict.values():
             reto["preguntas"] = list(reto["preguntas"].values())
@@ -305,6 +314,7 @@ def obtener_banco_retos_con_detalle_db():
     except Exception as e:
         print(f"Error al obtener banco de retos: {e}")
         return []
+
 
 # =========================================
 # ESCRITURA (Transaccional y Simple)
@@ -319,7 +329,6 @@ def crear_nueva_pregunta_completa_db(pregunta: str, id_materia: int, nivel: int,
     try:
         with obtener_conexion() as conn:
             with conn.cursor() as cursor:
-                # 1. Insertar Pregunta
                 cursor.execute("""
                     INSERT INTO preguntas (id_materia, pregunta, nivel_dificultad, puntos_recompensa) 
                     VALUES (%s, %s, %s, %s) 
@@ -329,7 +338,6 @@ def crear_nueva_pregunta_completa_db(pregunta: str, id_materia: int, nivel: int,
                 res = cursor.fetchone()
                 id_p = res[0]
                 
-                # 2. Insertar Opciones
                 for opc in opciones:
                     cursor.execute(
                         "INSERT INTO opciones (id_pregunta, opcion, es_correcta) VALUES (%s, %s, %s);", 
@@ -342,24 +350,23 @@ def crear_nueva_pregunta_completa_db(pregunta: str, id_materia: int, nivel: int,
         print(f"Error en crear_nueva_pregunta_completa_db: {e}")
         return False, "Error interno al guardar la pregunta"
 
-def eliminar_fila_db(tabla: str, columna_id: str, valor_id: int) -> tuple[bool, str]:
-    """
-    Genérica para eliminar por ID de cualquier tabla (preguntas, usuarios, retos_semanales).
-    """
-    tablas_permitidas = ['preguntas', 'usuarios', 'retos_semanales']
-    if tabla not in tablas_permitidas:
-        return False, "Tabla no permitida para eliminación directa"
 
-    query = f"DELETE FROM {tabla} WHERE {columna_id} = %s;"
+def eliminar_fila_db(tabla: str, columna_id: str, valor_id: int) -> tuple[bool, str]:
+    if TABLAS_PERMITIDAS.get(tabla) != columna_id:
+        return False, "Tabla o columna no permitida para eliminación directa"
+
+    query = sql.SQL("DELETE FROM {} WHERE {} = %s;").format(
+        sql.Identifier(tabla), sql.Identifier(columna_id)
+    )
     try:
         with obtener_conexion() as conn:
             with conn.cursor() as cursor:
                 cursor.execute(query, (valor_id,))
-                conn.commit()
-            return True, f"Registro eliminado de {tabla}"
+        return True, f"Registro eliminado de {tabla}"
     except Exception as e:
         print(f"Error al eliminar en {tabla}: {e}")
-        return False, f"No se pudo eliminar el registro. Verifique dependencias."
+        return False, "No se pudo eliminar el registro. Verifique dependencias."
+
 
 def editar_datos_estudiante_db(id_usuario: int, nombre: str, correo: str, puntaje_total: int, nivel: int) -> tuple[bool, str]:
     """
@@ -379,55 +386,28 @@ def editar_datos_estudiante_db(id_usuario: int, nombre: str, correo: str, puntaj
         print(f"Error en editar_datos_estudiante_db: {e}")
         return False, "No se pudo actualizar"
 
-def crear_nuevo_reto_completo_db(titulo: str, descripcion: str, link_audio: str, puntos_total: int, 
-                                fecha_inicio: str, fecha_fin: str, preguntas: list[dict]) -> tuple[bool, str]:
-    """
-    Creación transaccional de un Reto Semanal completo con su audio general, partes, preguntas y opciones.
-    """
+
+def crear_nuevo_reto_completo_db(titulo, descripcion, link_audio, puntos_total,
+                                 fecha_inicio, fecha_fin, preguntas=None) -> tuple[bool, str]:
+    """Crea el reto semanal. Las preguntas se agregan luego con insertar_pregunta_reto_db."""
     try:
         with obtener_conexion() as conn:
             with conn.cursor() as cursor:
-                # 1. Insertar Reto (¡Incluyendo link_audio aquí!)
                 cursor.execute("""
-                    INSERT INTO retos_semanales (titulo_general, descripcion, link_audio, puntos_recompensa_total, fecha_inicio, fecha_fin)
+                    INSERT INTO retos_semanales
+                        (titulo_general, descripcion, link_audio, puntos_recompensa_total, fecha_inicio, fecha_fin)
                     VALUES (%s, %s, %s, %s, %s, %s) RETURNING id_reto;
                 """, (titulo, descripcion, link_audio, puntos_total, fecha_inicio, fecha_fin))
-                id_reto = cursor.fetchone()[0]
-
-                # 2. Procesar partes, preguntas y opciones anidadas
-                for item in preguntas:
-                    # Crear Parte
-                    cursor.execute("""
-                        INSERT INTO partes_cuento_reto (id_reto, contenido_parte)
-                        VALUES (%s, %s) RETURNING id_parte_cuento;
-                    """, (id_reto, item['parte_cuento']))
-                    id_parte = cursor.fetchone()[0]
-
-                    # Crear Pregunta del reto
-                    cursor.execute("""
-                        INSERT INTO preguntas_reto (id_parte_cuento, pregunta, puntos_recompensa)
-                        VALUES (%s, %s, %s) RETURNING id_pregunta_reto;
-                    """, (id_parte, item['pregunta'], item['puntos']))
-                    id_preg_reto = cursor.fetchone()[0]
-
-                    # Crear Opciones del reto
-                    for opc in item['opciones']:
-                        cursor.execute("""
-                            INSERT INTO opciones_reto (id_pregunta_reto, opcion, es_correcta)
-                            VALUES (%s, %s, %s);
-                        """, (id_preg_reto, opc['opcion'], opc['es_correcta']))
-
-                conn.commit()
-                return True, "Reto semanal creado con éxito"
+                cursor.fetchone()
+        return True, "Reto semanal creado con éxito"
     except Exception as e:
-        # Nota: si 'conn' falla al abrirse, asegúrate de manejar el rollback de forma segura
         print(f"Error en crear_nuevo_reto_completo_db: {e}")
-        return False, f"Error al crear reto: {e}"
+        return False, "Error al crear el reto"
+
 
 def insertar_pregunta_reto_db(id_reto, pregunta, puntos, opciones_list, conexion_db):
     cursor = conexion_db.cursor()
     try:
-        # 1. Insertar la pregunta principal vinculada al reto
         query_pregunta = """
             INSERT INTO preguntas_reto (id_reto, pregunta, puntos_recompensa)
             VALUES (%s, %s, %s)
@@ -436,7 +416,6 @@ def insertar_pregunta_reto_db(id_reto, pregunta, puntos, opciones_list, conexion
         cursor.execute(query_pregunta, (id_reto, pregunta, puntos))
         id_pregunta = cursor.fetchone()[0]
 
-        # 2. Insertar cada una de las opciones asociadas a la pregunta
         query_opcion = """
             INSERT INTO opciones_reto (id_pregunta_reto, opcion, es_correcta)
             VALUES (%s, %s, %s);
@@ -444,18 +423,17 @@ def insertar_pregunta_reto_db(id_reto, pregunta, puntos, opciones_list, conexion
         for op in opciones_list:
             cursor.execute(query_opcion, (id_pregunta, op["opcion"], op["es_correcta"]))
 
-        # Confirmar los cambios definitivamente
         conexion_db.commit()
         return True, "Pregunta agregada con éxito"
 
     except Exception as e:
         conexion_db.rollback()
-        traceback.print_exc() # Esto imprimirá el error real en tu consola negra de Python
+        traceback.print_exc()
         return False, str(e)
     finally:
         cursor.close()
-        
-        
+
+
 def crear_actividad_y_notificar_db(
     id_materia: int,
     titulo: str,
@@ -469,12 +447,9 @@ def crear_actividad_y_notificar_db(
     video_url: str = None,
     instrucciones_movimiento: str = None
 ):
-
     try:
         with obtener_conexion() as conexion:
             with conexion.cursor() as cursor:
-                
-                # 1. Insertar en la tabla matriz 'actividades_materia'
                 query_actividad = """
                     INSERT INTO public.actividades_materia (id_materia, titulo, descripcion, tipo, puntos_recompensa)
                     VALUES (%s, %s, %s, %s, %s)
@@ -483,7 +458,6 @@ def crear_actividad_y_notificar_db(
                 cursor.execute(query_actividad, (id_materia, titulo, descripcion, tipo, puntos_recompensa))
                 id_actividad = cursor.fetchone()[0]
 
-                # 2. Insertar en su tabla específica según el tipo de actividad
                 if tipo == 'memorama':
                     query_sub = """
                         INSERT INTO public.contenido_minijuego (actividad_id, titulo_elemento, imagen_url, dato_curioso)
@@ -505,17 +479,14 @@ def crear_actividad_y_notificar_db(
                     """
                     cursor.execute(query_sub, (id_actividad, video_url, instrucciones_movimiento))
 
-                # 3. Consultar a TODOS los usuarios que sean estudiantes
                 cursor.execute("SELECT id_usuario FROM public.usuarios WHERE rol = 'estudiante';")
                 estudiantes = cursor.fetchall()
 
                 titulo_notif = f"¡Nueva actividad disponible: {titulo}!"
                 mensaje_notif = f"Se ha agregado un nuevo reto de tipo {tipo}. ¡Entra a resolverlo y gana puntos!"
 
-                # 4. Despachar la notificación a cada estudiante usando tu función existente
                 for estudiante in estudiantes:
                     id_estudiante = estudiante[0]
-                    # Llamamos a tu función ya creada previamente
                     registrar_notificacion_db(conexion, id_estudiante, titulo_notif, mensaje_notif, tipo='actividad')
 
                 conexion.commit()
